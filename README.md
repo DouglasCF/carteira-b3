@@ -153,6 +153,14 @@ Limitações:
 - Tesouro IPCA+ a mercado oscila bem mais que o CDI;
 - passado não garante futuro, e o simulador não é recomendação.
 
+## Imposto de Renda
+
+A aba **Imposto de Renda** (`dashboard.html#ir`) lista os anos-calendário com relatórios de janeiro a dezembro. Em **Bens e Direitos**, compare as quantidades em 31/12 dos dois anos e copie a discriminação ou a tabela para uma planilha. O custo e o preço médio são estimados a partir das negociações mensais da B3, sem taxas. Confira as notas de corretagem e a declaração anterior, e use os informes para os saldos da renda fixa e do Tesouro.
+
+Os proventos da B3 são agrupados por ativo e evento nas fichas **Tributáveis**, **Isentos e Não Tributáveis** e **Tributação Exclusiva/Definitiva**. Os dividendos de BDR ficam em **Tributáveis** até 2023 e em **Aplicações no exterior** a partir de 2024. Em **A conferir**, ficam eventos que requerem o informe ou o aviso do evento, como amortizações e reembolsos.
+
+Copie uma ficha inteira ou o valor líquido de cada linha. Quando houver um consolidado anual em `dados/b3/anual/AAAA.xlsx`, a aba compara os totais com os relatórios mensais. Use o informe da fonte pagadora para conferir o CNPJ, o valor a declarar e a ficha aplicável.
+
 ## Fontes de mercado
 
 | Dado | Fonte |
@@ -173,6 +181,7 @@ Os meses fechados ficam em `cache/`. Apague a pasta para rebaixar.
 | `scripts/b3.py` | leitura e validação das planilhas da B3 |
 | `scripts/importar.py` | move de Downloads e normaliza cada mês |
 | `scripts/gerar.py` | aportes, rentabilidade, por classe e por ativo → `data.js` |
+| `scripts/ir.py` | posições de dezembro, custo estimado e proventos para o IRPF |
 | `scripts/mercado.py` | benchmarks |
 | `scripts/alvo.py` | cria `dados/alvo.json` (carteira ideal) ou importa o exportado pelo dashboard |
 | `scripts/setores.py` | setor de ações/BDRs/ETFs e tipo de FII (genérico); `dados/setores.json` sobrescreve |

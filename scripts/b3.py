@@ -115,6 +115,7 @@ def ler(path):
             if classe == "ETFs":
                 est = {"Internacional": "Renda Variável Global", "Criptoativo": "Cripto"}.get(r.get("Tipo"), "Renda Variável Brasil")
             t = ticker_base(r["Código de Negociação"])
+            cnpj = r.get("CNPJ da Empresa") or r.get("CNPJ do Fundo")
             posicoes.append({
                 "id": f"RV:{t}:{_inst(r['Instituição'])}",
                 "ticker": t,
@@ -125,6 +126,7 @@ def ler(path):
                 "quantidade": _num(r["Quantidade"]),
                 "preco": _num(r["Preço de Fechamento"]),
                 "valor": _num(r["Valor Atualizado"]),
+                **({"cnpj": cnpj.strip()} if isinstance(cnpj, str) and len(re.sub(r"\D", "", cnpj)) == 14 else {}),
             })
 
     # ações doadas em empréstimo saem da aba de posição, mas continuam sendo do investidor

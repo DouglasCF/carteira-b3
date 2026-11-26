@@ -19,9 +19,11 @@ import sys
 from collections import defaultdict
 from datetime import date
 
+import b3
+import ir
 import mercado
 import setores
-from config import ALVO, DIR_MENSAL, SAIDA
+from config import ALVO, DIR_B3, DIR_MENSAL, SAIDA
 
 EXTERIOR = "Exterior (BDRs e ETFs)"
 BENCH_CLASSE = {
@@ -90,6 +92,8 @@ def agrupar_rv(posicoes):
             out[k]["quantidade"] += p["quantidade"]
             out[k]["valor"] += p["valor"]
             out[k]["instituicao"] = " + ".join(sorted({*out[k]["instituicao"].split(" + "), p["instituicao"]}))
+            if p.get("cnpj"):
+                out[k].setdefault("cnpj", p["cnpj"])
         else:
             out[k] = {**p, "id": k}
     return out
@@ -292,7 +296,10 @@ def main():
     sem_setor = [t for t in tickers if t not in setor and any(p.get("ticker") == t and p["valor"] > 0 for p in docs[-1]["posicoes"])]
     if sem_setor:
         todos_avisos.append(f"sem setor (classifique em dados/setores.json): {', '.join(sem_setor)}")
+    anuais = {p.stem: b3.ler(p)["proventos"] for p in (DIR_B3 / "anual").glob("[0-9][0-9][0-9][0-9].xlsx")}
+    irpf = ir.montar(({**d, "posicoes": agrupar_rv(d["posicoes"])} for d in docs), anuais)
     data = {"gerado_em": date.today().isoformat(), "meses": saida, "benchmarks": bench, "bench_classe": BENCH_CLASSE,
+            "irpf": irpf,
             "alvo": alvo, "alvo_avisos": avisos_alvo, "setores": setor, "historico": mercado.historico()}
     SAIDA.parent.mkdir(parents=True, exist_ok=True)
     SAIDA.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")

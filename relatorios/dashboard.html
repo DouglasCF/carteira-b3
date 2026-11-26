@@ -108,6 +108,13 @@ h3 { font-size: 14px; margin: 0 0 6px; }
 button.mini { font-size: 11px; padding: 2px 8px; }
 .sim-pesos { display:flex; flex-wrap:wrap; gap: 8px 18px; margin: 12px 0; }
 .sim-pesos .campo input { width: 72px; }
+#abaIR .card { margin: 16px 0; }
+#abaIR .tbl-wrap { max-height: 480px; }
+#abaIR .dado-ir { display: block; color: var(--ink-2); font-size: 12px; }
+#abaIR .ir-ajuda { color: var(--ink-2); max-width: 840px; margin: 0 0 12px; }
+#irFichas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+#abaIR a { color: var(--s1); }
+header [role="tablist"] { flex-wrap: wrap; }
 footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
 footer li { margin-bottom: 4px; }
 @media (max-width: 600px) { .tile .value { font-size: 22px; } .periodo .resumo { margin-left: 0; width: 100%; } }
@@ -121,7 +128,7 @@ footer li { margin-bottom: 4px; }
       <p class="sub" id="subtitulo"></p>
     </div>
     <div class="row" style="margin:0">
-      <div class="seg" role="tablist" aria-label="Página"><button type="button" role="tab" data-aba="carteira">Carteira</button><button type="button" role="tab" data-aba="simulador">Simulador</button></div>
+      <div class="seg" role="tablist" aria-label="Página"><button type="button" role="tab" data-aba="carteira">Carteira</button><button type="button" role="tab" data-aba="simulador">Simulador</button><button type="button" role="tab" data-aba="ir" id="tabIR" aria-controls="abaIR">Imposto de Renda</button></div>
       <button id="tema" type="button" aria-label="Alternar tema claro/escuro">◐ Tema</button>
     </div>
   </header>
@@ -277,7 +284,21 @@ footer li { margin-bottom: 4px; }
   </section>
   </div>
 
-  <footer><ul id="notas"></ul></footer>
+  <div id="abaIR" role="tabpanel" aria-labelledby="tabIR" hidden>
+    <section class="card">
+      <div class="row">
+        <h2>Imposto de Renda</h2>
+        <span class="spacer"></span>
+        <label class="campo" for="irAno">Ano-calendário <select id="irAno"></select></label>
+      </div>
+      <p class="ir-ajuda" id="irAjuda"></p>
+      <a href="https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/perguntas-e-respostas/dirpf" target="_blank" rel="noopener noreferrer">Orientações da Receita Federal por exercício</a>
+      <nav class="seg" id="irFichas" aria-label="Fichas do Imposto de Renda" hidden></nav>
+    </section>
+    <div id="irBody"></div>
+  </div>
+
+  <footer id="rodape"><ul id="notas"></ul></footer>
 </main>
 
 <script>
@@ -1501,16 +1522,237 @@ function initPos() {
   document.getElementById("fMov").addEventListener("change", () => renderMov(periodo()));
 }
 
+// ---------------------------------------------------------------- imposto de renda
+const irNumero = (v, casas = 2) => v == null ? "" : v.toLocaleString("pt-BR", {
+  useGrouping: false, minimumFractionDigits: casas === 2 ? 2 : 0, maximumFractionDigits: casas,
+});
+const irQtd = s => irNumero(s.quantidade, 6) || "—";
+const irDinheiro = v => v == null ? "—" : brl2(v);
+const irAtivo = b => b.ticker ? `${b.ticker} · ${b.nome}` : b.nome;
+const IR_FICHAS = {
+  bens: { titulo: "Bens e Direitos" },
+  tributaveis: { titulo: "Rendimentos Tributáveis", atalho: "Tributáveis",
+    ajuda: "Para dividendos de BDR até 2023, confira os valores mensais e o imposto pago no exterior no informe da depositária e no Carnê-Leão. Use os informes para outros rendimentos tributáveis." },
+  isentos: { titulo: "Rendimentos Isentos e Não Tributáveis", atalho: "Isentos e não tributáveis",
+    ajuda: "Confira no informe a isenção dos rendimentos de FIIs e os rendimentos de aplicações isentas, como LCI e LCA." },
+  exclusiva: { titulo: "Rendimentos Sujeitos à Tributação Exclusiva/Definitiva", atalho: "Tributação exclusiva/definitiva",
+    ajuda: "Confira os juros sobre capital próprio e acrescente os rendimentos tributados de renda fixa conforme os informes." },
+  exterior: { titulo: "Aplicações Financeiras no Exterior", atalho: "Aplicações no exterior",
+    ajuda: "Desde 2024, confira os dividendos de BDR na apuração anual de aplicações financeiras no exterior. Consulte o valor bruto e o imposto pago no exterior no informe da depositária." },
+  conferir: { titulo: "Eventos a conferir", atalho: "A conferir",
+    ajuda: "Consulte o informe ou o aviso do evento para identificar o preenchimento de cada item." },
+};
+let irFichaAtiva = "bens";
+
+function irDescricao(b, ano) {
+  const cnpj = b.cnpj ? ` CNPJ ${b.cnpj}.` : "";
+  return `${irAtivo(b)}.${cnpj} Instituição ${b.instituicao}. Posição de ${irQtd(b.atual)} unidades em 31/12/${ano}.`;
+}
+
+function irFicha(p, ano) {
+  switch (p.tipo) {
+    case "Dividendo":
+      if (p.classe_b3 === "Ações Brasil" && +ano <= 2025) return ["isentos", "Lucros e dividendos"];
+      if (p.classe_b3 === "BDRs (ações globais)") return +ano < 2024
+        ? ["tributaveis", "Recebidos de PF e do exterior"]
+        : ["exterior", "Aplicações financeiras da Lei nº 14.754/2023"];
+      break;
+    case "Juros Sobre Capital Próprio":
+      return ["exclusiva", "Juros sobre capital próprio"];
+    case "Rendimento":
+      if (p.classe_b3 === "FIIs") return ["isentos", "Outros rendimentos isentos, se confirmados no informe"];
+      break;
+    case "Amortização":
+      return ["conferir", "Conferir o evento e o ajuste do custo de aquisição"];
+    case "Reembolso":
+      return ["conferir", "Conferir natureza do provento e informe de empréstimo"];
+  }
+  return ["conferir", "Conferir a natureza no informe do ano"];
+}
+
+function irProventosDaFicha(proventos, ano, ficha) {
+  return proventos.flatMap(p => {
+    const [destino, orientacao] = irFicha(p, ano);
+    return destino === ficha ? [{ ...p, orientacao }] : [];
+  });
+}
+
+function irBens(bens, ano) {
+  const anterior = +ano - 1;
+  const saldo = s => `<td class="n">${irQtd(s)}</td><td class="n">${irDinheiro(s.custo)}</td>`;
+  const conferencia = b => {
+    if (b.anterior.motivo === b.atual.motivo) return esc(b.atual.motivo || "Conferir notas");
+    return [b.anterior, b.atual].map((s, i) => s.motivo
+      ? `<span class="dado-ir">${anterior + i} · ${esc(s.motivo)}</span>` : "").join("");
+  };
+  const bensHtml = bens.map((b, i) => `<tr>
+    <td class="wrap"><strong>${esc(b.ticker || b.nome)}</strong>
+      ${b.ticker ? `<span class="dado-ir">${esc(b.nome)}</span>` : ""}
+      <span class="dado-ir">${esc(b.tipo_rf || b.classe_b3)} · ${esc(b.instituicao)}</span>
+      ${b.cnpj ? `<span class="dado-ir">CNPJ ${esc(b.cnpj)}</span>` : ""}</td>
+    ${saldo(b.anterior)}${saldo(b.atual)}
+    <td class="n">${b.atual.pm == null ? "—" : `R$ ${irNumero(b.atual.pm, 4)}`}</td>
+    <td class="wrap">${conferencia(b)}</td>
+    <td><button type="button" class="mini" data-ir-copiar="bem" data-i="${i}">Copiar descrição</button></td></tr>`).join("");
+
+  return `
+    <section class="card">
+      <div class="row"><h2>Bens e Direitos</h2><span class="spacer"></span>
+        <button type="button" data-ir-copiar="bens" ${bens.length ? "" : "disabled"}>Copiar Bens e Direitos</button></div>
+      <p class="ir-ajuda">Use a quantidade em 31/12 na discriminação e o custo de aquisição nos campos de situação. O preço médio e o custo abaixo são estimativas das negociações mensais, sem taxas. Para renda fixa e Tesouro, use os saldos do informe da instituição.</p>
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="Tabela de Bens e Direitos"><table>
+        <thead><tr><th scope="col">Ativo</th><th scope="col" class="n">Qtd. ${anterior}</th><th scope="col" class="n">Custo est. ${anterior}</th>
+          <th scope="col" class="n">Qtd. ${ano}</th><th scope="col" class="n">Custo est. ${ano}</th><th scope="col" class="n">Preço médio est. ${ano}</th>
+          <th scope="col">Conferência</th><th scope="col">Discriminação</th></tr></thead>
+        <tbody>${bensHtml || '<tr><td colspan="8">Sem bens nas posições de dezembro.</td></tr>'}</tbody>
+      </table></div>
+    </section>`;
+}
+
+function irRendimentos(dados, ano, ficha) {
+  const proventos = irProventosDaFicha(dados.proventos, ano, ficha);
+  const { comparacao_anual, fonte_proventos } = dados;
+  const { titulo, ajuda } = IR_FICHAS[ficha];
+  const proventosHtml = proventos.map((p, i) => {
+    const diverge = comparacao_anual && p.valor !== p.anual;
+    return `<tr>
+      <td class="wrap"><strong>${esc(p.ticker)}</strong>${p.nome ? `<span class="dado-ir">${esc(p.nome)}</span>` : ""}
+        ${p.cnpj_ativo ? `<span class="dado-ir">CNPJ do ativo ${esc(p.cnpj_ativo)}</span>` : ""}</td>
+      <td>${esc(p.tipo)}</td><td class="n">${irDinheiro(p.valor)}</td>
+      ${comparacao_anual ? `<td class="n">${irDinheiro(p.anual)}${diverge ? '<span class="dado-ir">Conferir diferença</span>' : ""}</td>` : ""}
+      <td class="wrap">${esc(p.orientacao)}</td>
+      <td>${p.valor != null ? `<button type="button" class="mini" data-ir-copiar="provento" data-i="${i}">Copiar valor B3</button>` : ""}</td></tr>`;
+  }).join("");
+
+  const dica = ficha === "tributaveis" && +ano >= 2024
+    ? "Use os informes para os rendimentos sujeitos ao ajuste anual. Os dividendos de BDR ficam em Aplicações no exterior."
+    : ajuda;
+  const referenciaB3 = ficha === "exterior" || ficha === "tributaveis"
+    ? "Use os totais líquidos da B3 para conferir os pagamentos."
+    : "Os valores da B3 são líquidos. Confirme o valor a declarar e o CNPJ da fonte pagadora no informe.";
+  return `
+    <section class="card">
+      <div class="row"><h2>${titulo}</h2><span class="spacer"></span>
+        ${proventos.length ? '<button type="button" data-ir-copiar="proventos">Copiar ficha</button>' : ""}</div>
+      <p class="ir-ajuda">${dica}</p>
+      ${proventos.length ? `<p class="ir-ajuda">${referenciaB3}</p>
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="Tabela de ${titulo}"><table>
+        <thead><tr><th scope="col">Ativo</th><th scope="col">Evento B3</th><th scope="col" class="n">${fonte_proventos === "Relatórios mensais" ? "Mensais B3" : "Anual B3"}</th>
+          ${comparacao_anual ? '<th scope="col" class="n">Anual B3</th>' : ""}<th scope="col">Preenchimento</th><th scope="col">Valor</th></tr></thead>
+        <tbody>${proventosHtml}</tbody>
+      </table></div>` : `<p class="ir-ajuda">Nenhum registro da B3 nesta ficha em ${esc(ano)}.</p>`}
+    </section>`;
+}
+
+function renderIR() {
+  const ano = document.getElementById("irAno").value;
+  const dados = D.irpf?.[ano];
+  document.getElementById("irAjuda").textContent = dados
+    ? `Exercício ${+ano + 1}. Confira os valores com os informes de rendimentos, as notas de corretagem e a declaração anterior.`
+    : "Os anos aparecem quando há relatórios de janeiro a dezembro. Se os arquivos já foram importados, rode scripts/gerar.py para atualizar esta aba.";
+  const fichas = document.getElementById("irFichas");
+  fichas.hidden = !dados;
+  if (!dados) return;
+  if (irFichaAtiva === "exterior" && +ano < 2024) irFichaAtiva = "tributaveis";
+  fichas.querySelectorAll("[data-ir-ficha]").forEach(b => {
+    const ficha = b.dataset.irFicha;
+    b.hidden = ficha === "exterior" && +ano < 2024;
+    b.setAttribute("aria-pressed", ficha === irFichaAtiva);
+  });
+  document.getElementById("irBody").innerHTML = irFichaAtiva === "bens"
+    ? irBens(dados.bens, ano)
+    : irRendimentos(dados, ano, irFichaAtiva);
+}
+
+function irPlanilha(linhas) {
+  return linhas.map(linha => linha.map(v => String(v ?? "").replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+}
+
+async function irCopiar(texto) {
+  try {
+    await navigator.clipboard.writeText(texto);
+  } catch {
+    const campo = document.createElement("textarea");
+    campo.value = texto;
+    campo.style.cssText = "position:fixed; inset:0 auto auto 0; opacity:0";
+    document.body.append(campo);
+    campo.select();
+    try { if (!document.execCommand("copy")) throw new Error("Falha ao copiar"); }
+    finally { campo.remove(); }
+  }
+}
+
+function initIR() {
+  const seletor = document.getElementById("irAno");
+  const anos = Object.keys(D.irpf || {}).sort().reverse();
+  seletor.innerHTML = anos.map(a => `<option>${esc(a)}</option>`).join("");
+  seletor.disabled = !anos.length;
+  seletor.addEventListener("change", renderIR);
+  const fichas = document.getElementById("irFichas");
+  fichas.innerHTML = Object.entries(IR_FICHAS).map(([id, f]) =>
+    `<button type="button" data-ir-ficha="${id}" aria-controls="irBody">${f.atalho || f.titulo}</button>`).join("");
+  fichas.addEventListener("click", e => {
+    const b = e.target.closest("[data-ir-ficha]");
+    if (!b || b.dataset.irFicha === irFichaAtiva) return;
+    irFichaAtiva = b.dataset.irFicha;
+    renderIR();
+  });
+  document.getElementById("irBody").addEventListener("click", async e => {
+    const b = e.target.closest("[data-ir-copiar]");
+    if (!b || b.disabled) return;
+    const ano = seletor.value, ant = +ano - 1;
+    const dados = D.irpf[ano];
+    const { bens, comparacao_anual, fonte_proventos } = dados;
+    const proventos = irProventosDaFicha(dados.proventos, ano, irFichaAtiva);
+    const i = +b.dataset.i;
+    let texto;
+    switch (b.dataset.irCopiar) {
+      case "bem":
+        texto = irDescricao(bens[i], ano);
+        break;
+      case "provento":
+        texto = irNumero(proventos[i].valor);
+        break;
+      case "bens":
+        texto = irPlanilha([
+          ["Ativo", "Tipo", "CNPJ do ativo", `Qtd. ${ant}`, `Custo estimado ${ant}`, `Qtd. ${ano}`, `Custo estimado ${ano}`,
+            `Preço médio estimado ${ano}`, `Conferência ${ant}`, `Conferência ${ano}`, "Discriminação"],
+          ...bens.map(p => [irAtivo(p), p.tipo_rf || p.classe_b3, p.cnpj, irNumero(p.anterior.quantidade, 6), irNumero(p.anterior.custo),
+            irNumero(p.atual.quantidade, 6), irNumero(p.atual.custo), irNumero(p.atual.pm, 4), p.anterior.motivo, p.atual.motivo, irDescricao(p, ano)]),
+        ]);
+        break;
+      case "proventos":
+        texto = irPlanilha([
+          ["Ativo", "Evento B3", "CNPJ do ativo", fonte_proventos, ...(comparacao_anual ? ["Anual B3"] : []), "Preenchimento"],
+          ...proventos.map(p => [p.nome ? irAtivo(p) : p.ticker, p.tipo, p.cnpj_ativo, irNumero(p.valor),
+            ...(comparacao_anual ? [irNumero(p.anual)] : []), p.orientacao]),
+        ]);
+        break;
+    }
+    const label = b.textContent;
+    b.disabled = true;
+    try { await irCopiar(texto); b.textContent = "Copiado"; }
+    catch { b.textContent = "Falha ao copiar"; }
+    b.disabled = false;
+    if (b.isConnected) b.focus();
+    setTimeout(() => { b.textContent = label; }, 1800);
+  });
+  renderIR();
+}
+
 // ---------------------------------------------------------------- boot
-const abaAtual = () => location.hash === "#simulador" ? "simulador" : "carteira";
+const abaAtual = () => ({ "#simulador": "simulador", "#ir": "ir" })[location.hash] || "carteira";
 function syncAba() {
   const a = abaAtual();
   document.getElementById("abaCarteira").hidden = a !== "carteira";
   document.getElementById("abaSimulador").hidden = a !== "simulador";
+  document.getElementById("abaIR").hidden = a !== "ir";
+  document.getElementById("rodape").hidden = a === "ir";
   document.querySelectorAll("[data-aba]").forEach(b => { b.setAttribute("aria-selected", b.dataset.aba === a); b.setAttribute("aria-pressed", b.dataset.aba === a); });
 }
 function render() {
   syncAba();
+  if (abaAtual() === "ir") return;
   const P = periodo();
   syncControles();
   charts.forEach(c => c.destroy()); charts = [];
@@ -1534,8 +1776,8 @@ function init() {
     "A B3 entrega a posição por fim de mês; por isso o menor período selecionável é um mês.",
     "ETFs entram na classe do que carregam: Ibovespa e dividendos em Ações Brasil, S&P/global em Exterior (com os BDRs), títulos públicos em Tesouro Direto, cripto em Cripto.",
   ].map(t => `<li>${t}</li>`).join("");
-  initPeriodo(); initPos(); initAlvo(); initSim();
-  document.querySelectorAll("[data-aba]").forEach(b => b.addEventListener("click", () => { location.hash = b.dataset.aba === "simulador" ? "simulador" : ""; }));
+  initPeriodo(); initPos(); initAlvo(); initSim(); initIR();
+  document.querySelectorAll("[data-aba]").forEach(b => b.addEventListener("click", () => { location.hash = b.dataset.aba === "carteira" ? "" : b.dataset.aba; }));
   addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
   document.querySelectorAll("[data-evo]").forEach(b => b.addEventListener("click", () => {
     est.evo = b.dataset.evo; document.querySelectorAll("[data-evo]").forEach(x => x.setAttribute("aria-pressed", x === b)); render();
